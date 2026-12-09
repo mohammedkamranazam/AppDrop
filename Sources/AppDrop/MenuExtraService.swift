@@ -139,13 +139,8 @@ final class MenuExtraService {
     func activate(_ item: MenuExtra, rightClick: Bool, modifiers: CGEventFlags) throws {
         guard isTrusted else { throw OrganizerError.permission }
         guard isVisible(item.frame) else { throw OrganizerError.offscreen }
-        if !rightClick && modifiers.isEmpty {
-            let outcome = AXUIElementPerformAction(item.element, kAXPressAction as CFString)
-            if outcome == .success { return }
-            guard outcome == .actionUnsupported || outcome == .notImplemented else {
-                throw OrganizerError.accessibility(outcome)
-            }
-        }
+        // AXPress can report success without opening a menu-bar extra. Send
+        // the same single mouse click that works on its revealed status item.
         let point = CGPoint(x: item.frame.midX, y: item.frame.midY)
         let source = CGEventSource(stateID: .hidSystemState)
         let button: CGMouseButton = rightClick ? .right : .left

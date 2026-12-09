@@ -10,6 +10,8 @@
     <string>AppDrop</string>
     <key>CFBundleDisplayName</key>
     <string>AppDrop</string>
+    <key>CFBundleIconFile</key>
+    <string>AppDrop.icns</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>

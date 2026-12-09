@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#102A4C"/>
+      <stop offset="0.55" stop-color="#091A31"/>
+      <stop offset="1" stop-color="#061221"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="50%" cy="42%" r="55%">
+      <stop offset="0" stop-color="#2678A3" stop-opacity="0.38"/>
+      <stop offset="1" stop-color="#14345A" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="drop" x1="0.22" y1="0.08" x2="0.78" y2="0.96">
+      <stop offset="0" stop-color="#B7F7F1"/>
+      <stop offset="0.34" stop-color="#55D5DF"/>
+      <stop offset="0.72" stop-color="#27AFCF"/>
+      <stop offset="1" stop-color="#2688C8"/>
+    </linearGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F3FFFF"/>
+      <stop offset="1" stop-color="#B9EFF3"/>
+    </linearGradient>
+    <filter id="dropShadow" x="-30%" y="-20%" width="160%" height="160%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="20"/>
+      <feOffset dy="18"/>
+      <feComponentTransfer>
+        <feFuncA type="linear" slope="0.32"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <rect width="1024" height="1024" fill="url(#background)"/>
+  <rect width="1024" height="1024" fill="url(#halo)"/>
+
+  <path d="M512 126 C458 225 290 410 290 575 C290 733 389 850 512 850 C635 850 734 733 734 575 C734 410 566 225 512 126Z"
+        fill="url(#drop)" stroke="#9AF4F0" stroke-opacity="0.72" stroke-width="9" filter="url(#dropShadow)"/>
+  <path d="M478 222 C428 292 365 377 343 462"
+        fill="none" stroke="#E4FFFF" stroke-opacity="0.65" stroke-width="18" stroke-linecap="round"/>
+
+  <g filter="url(#dropShadow)">
+    <rect x="376" y="472" width="120" height="120" rx="31" fill="url(#tile)"/>
+    <rect x="528" y="472" width="120" height="120" rx="31" fill="url(#tile)"/>
+    <rect x="376" y="624" width="120" height="120" rx="31" fill="url(#tile)"/>
+    <rect x="528" y="624" width="120" height="120" rx="31" fill="url(#tile)"/>
+  </g>
+
+  <circle cx="436" cy="532" r="23" fill="#198CB8"/>
+  <rect x="552" y="514" width="72" height="13" rx="6.5" fill="#168CB6"/>
+  <rect x="552" y="538" width="48" height="13" rx="6.5" fill="#36B8C9"/>
+  <circle cx="414" cy="662" r="10" fill="#168CB6"/>
+  <circle cx="458" cy="662" r="10" fill="#36B8C9"/>
+  <circle cx="414" cy="706" r="10" fill="#36B8C9"/>
+  <circle cx="458" cy="706" r="10" fill="#168CB6"/>
+  <path d="M557 695 C570 677 583 664 588 653 C593 664 606 677 619 695 C633 714 620 732 588 732 C556 732 543 714 557 695Z"
+        fill="#168CB6"/>
+</svg>

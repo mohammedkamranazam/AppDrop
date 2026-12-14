@@ -19,13 +19,12 @@ final class OrganizerModel: ObservableObject {
     private let service: MenuExtraService
     private let store: PlacementStore
     private let logger = Logger(subsystem: "local.AppDrop", category: "Organizer")
-    private var forwardedPID: pid_t?
+    private var menuTask: Task<Void, Never>?
+    private(set) var isForwardingMenu = false
     private var canHide = false
     var closeTray: (() -> Void)?
 
     var groupedItems: [MenuExtra] { items.filter { selection.placement(for: $0.id) == .grouped } }
-    var isForwardingMenu: Bool { forwardedPID != nil }
-
     init(bar: MenuBarController, service: MenuExtraService = MenuExtraService(), defaults: UserDefaults = .standard) {
         let store = PlacementStore(defaults: defaults)
         self.store = store
@@ -43,6 +42,7 @@ final class OrganizerModel: ObservableObject {
         hasAccessibility = trusted
         hasScreenRecording = screenRecording
         if !trusted && (changed || !items.isEmpty || bar.isHidden) {
+            cancelForwarding()
             items = []
             hasDiscoveredItems = false
             canHide = false
@@ -55,7 +55,7 @@ final class OrganizerModel: ObservableObject {
     }
 
     func refresh() async {
-        guard !isBusy else { return }
+        guard !isBusy, !isForwardingMenu else { return }
         updatePermissions()
         isBusy = true
         defer {
@@ -106,34 +106,56 @@ final class OrganizerModel: ObservableObject {
     }
 
     func refreshAfterApplicationChange() async {
-        guard service.isTrusted, forwardedPID == nil else { return }
+        guard service.isTrusted, !isBusy, !isForwardingMenu else { return }
+        // Opening an app from a forwarded menu can itself trigger a launch
+        // notification. Leave the spacer alone when no extra has changed.
+        if bar.isHidden, let current = try? service.discover(),
+           current.count == items.count, current.allSatisfy({ extra in
+               items.contains { $0.id == extra.id && $0.pid == extra.pid }
+           }) { return }
         await refresh()
     }
 
     func showAll() {
+        guard !isBusy else { return }
+        cancelForwarding()
         canHide = false
         bar.reveal()
     }
 
     func activate(id: String, rightClick: Bool = false, modifiers: CGEventFlags = []) async {
-        guard !isBusy else { return }
-        guard selection.placement(for: id) == .grouped else {
-            message = "Select this item in Menu Bar Apps before opening it from Grouped."
+        guard !isBusy, !isForwardingMenu else { return }
+        guard let item = groupedItems.first(where: { $0.id == id }) else {
+            message = OrganizerError.disappeared.localizedDescription
+            return
+        }
+        guard canHide || items.allSatisfy({ $0.placement == selection.placement(for: $0.id) }) else {
+            message = OrganizerError.arrangement.localizedDescription
             return
         }
         isBusy = true
-        canHide = false
-        forwardedPID = items.first { $0.id == id }?.pid
+        isForwardingMenu = true
+        canHide = true
+        message = nil
         closeTray?()
-        bar.reveal()
         defer { isBusy = false }
         do {
+            try await bar.prepareClick(group: groupedItems, service: service)
             try await settle()
-            try scan()
-            guard let item = items.first(where: { $0.id == id }) else { throw OrganizerError.disappeared }
-            try service.activate(item, rightClick: rightClick, modifiers: modifiers)
+            guard isForwardingMenu else { return }
+            let anchor = try service.currentFrame(of: item)
+            bar.uncover(anchor)
+            // Let the window server apply the new hit-test regions before posting.
+            try await Task.sleep(for: .milliseconds(90))
+            guard isForwardingMenu else { return }
+            let existing = service.popupWindows(pid: item.pid, anchor: anchor)
+            try service.activate(item, at: anchor, rightClick: rightClick, modifiers: modifiers)
+            monitorMenu(item, anchor: anchor, existingWindows: existing)
         } catch {
-            forwardedPID = nil
+            cancelForwarding()
+            updatePermissions()
+            guard hasAccessibility else { return }
+            finishLayout()
             report(error)
             let alert = NSAlert()
             alert.messageText = "Could not open this menu-bar item"
@@ -142,18 +164,37 @@ final class OrganizerModel: ObservableObject {
         }
     }
 
-    func handleOutsideClick(at point: CGPoint) async {
-        guard !isBusy, let pid = forwardedPID else { return }
-        // Leave the real menu and custom panels alone until an outside click.
-        do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
-        guard let dot = bar.dotFrame, point.y > dot.maxY,
-              !service.hasOpenMenu(pid: pid) else { return }
-        forwardedPID = nil
-        await refresh()
+    private func monitorMenu(_ item: MenuExtra, anchor: CGRect, existingWindows: Set<CGWindowID>) {
+        menuTask = Task { [weak self] in
+            let start = ContinuousClock.now
+            var interaction = MenuInteraction()
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+                guard let self, self.isForwardingMenu else { return }
+                let windows = self.service.popupWindows(pid: item.pid, anchor: anchor)
+                let hasPopup = !windows.isSubset(of: existingWindows)
+                if interaction.isFinished(after: start.duration(to: .now),
+                                          selected: !hasPopup && self.service.isSelected(item),
+                                          popupVisible: hasPopup) {
+                    self.cancelForwarding()
+                    self.finishLayout()
+                    return
+                }
+            }
+        }
+    }
+
+    func cancelForwarding() {
+        menuTask?.cancel()
+        menuTask = nil
+        isForwardingMenu = false
     }
 
     func prepareTray(tab: TrayTab = .grouped) {
-        forwardedPID = nil
+        if isForwardingMenu {
+            cancelForwarding()
+            finishLayout()
+        }
         selection.open(tab: tab)
         updatePermissions()
     }
@@ -258,7 +299,7 @@ final class OrganizerModel: ObservableObject {
     }
 
     private func finishLayout() {
-        guard canHide, forwardedPID == nil else { return }
+        guard canHide, !isForwardingMenu, !bar.isHidden else { return }
         guard !groupedItems.isEmpty else {
             bar.reveal()
             return

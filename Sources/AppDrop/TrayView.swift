@@ -121,7 +121,7 @@ struct TrayView: View {
                     .padding(4)
                 }
                 .frame(height: 264)
-                Text("Click or right-click a control. Its original menu opens in the menu bar; click away to tuck the icons back.")
+                Text("Click or right-click an app. Only its icon appears in the menu bar and hides again when you’re done.")
                     .font(.caption).foregroundStyle(.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }

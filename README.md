@@ -34,7 +34,7 @@ AppDrop checks the actual macOS authorization for its running executable, not ju
 
 The app now rechecks permissions every second and when switching applications. A newly recognized grant removes the permission panel and automatically refreshes menu-bar discovery. The button is neutral, not a blue enabled/disabled indicator; authorized state is explicitly labeled **Accessibility enabled**. If the hidden spacer cannot be positioned, discovered apps remain listed with an arrangement error instead of being replaced by a permission prompt.
 
-Left-click a Grouped control to activate its real menu-bar item. Right-click and modifier-click are forwarded too. The real items are temporarily revealed for interaction. Click outside the original menu to hide them again, or click the dot. Right-click the dot for Menu Bar Apps, Show all, and Quit. Quitting removes the hidden spacer and restores the menu bar.
+Left-click a Grouped control to activate its real menu-bar item. Right-click and modifier-click are forwarded too. Only the clicked icon is shown from the group. Selecting a menu command, pressing Escape, or clicking away hides it again once the menu or panel closes. An action that opens no detectable menu hides the icon after about a second. Right-click the dot for Menu Bar Apps, Show all, and Quit. Quitting removes the hidden spacer and restores the menu bar.
 
 Saved selections are restored on subsequent launches when Accessibility is available. App launches and exits trigger a delayed refresh without interrupting a forwarded menu interaction. Use Refresh if an app creates a menu extra later. Newly discovered, unselected apps remain in the menu bar. The popup's **…** options menu contains **Launch at login**, which uses macOS Login Items, and **Show all menu-bar items**.
 
@@ -49,7 +49,8 @@ Optional **Screen Recording** permission, requested through the **…** menu, le
 - Only Accessibility-discovered controls can be managed. Inaccessible items inside the hidden region can still be hidden by macOS; AppDrop cannot individually control them. Use Show all if an unsupported item disappears.
 - A notch, a crowded menu bar, multiple displays, Spaces, full-screen apps, or automatic menu-bar hiding can prevent an item from being revealed or moved. Start with one display and a visible menu bar. An offscreen item produces an error instead of clicking an unrelated location.
 - Snapshots are not continuously live. Duplicate, unlabeled extras are identified by their order within the owning app; an app changing that order or its Accessibility labels may require reselecting placement.
-- AppDrop leaves real icons revealed while interacting with third-party menus. Custom non-Accessibility panels may require clicking the dot to restore hiding.
+- The spacer moves the group as a unit. During a click, AppDrop temporarily covers the other grouped icons and blocks clicks on them. It leaves their positions and saved selections unchanged. On macOS 15.2 or later with Screen Recording already enabled, the cover uses an in-memory image of the empty menu-bar strip. Otherwise it uses a solid system background that may look different from your wallpaper.
+- AppDrop watches the selected control and newly opened menu or floating panel windows. An app with a custom window that exposes neither signal may have its icon hidden while the window is still open.
 - Do not run another divider-based menu organizer simultaneously.
 
 ## Validation

@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 enum ItemPlacement: String, Codable {
     case grouped
@@ -32,9 +32,19 @@ struct TraySelection {
 }
 
 enum MenuBarGeometry {
+    static let dividerLength: CGFloat = 8
+
     static func isOrdered(divider: CGRect, dot: CGRect) -> Bool {
         divider.width > 0 && dot.width > 0 &&
         abs(divider.midY - dot.midY) < 4 && divider.maxX <= dot.minX + 1
+    }
+
+    static func isPopup(_ frame: CGRect, layer: Int, anchor: CGRect) -> Bool {
+        guard !frame.isEmpty, frame.maxY > anchor.maxY + 8 else { return false }
+        if layer >= NSWindow.Level.popUpMenu.rawValue { return true }
+        // Ordinary app windows can also open flush with the top of the desktop.
+        return layer > NSWindow.Level.normal.rawValue && abs(frame.minY - anchor.maxY) <= 32 &&
+            frame.minX - 24 <= anchor.midX && frame.maxX + 24 >= anchor.midX
     }
 
     static func placement(of item: CGRect, divider: CGRect) -> ItemPlacement {

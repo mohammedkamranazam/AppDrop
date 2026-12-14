@@ -6,7 +6,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var bar: MenuBarController?
     private var model: OrganizerModel?
     private let popover = NSPopover()
-    private var clickMonitor: Any?
     private var workspaceObservers: [NSObjectProtocol] = []
     private var startupTask: Task<Void, Never>?
     private var applicationRefreshTask: Task<Void, Never>?
@@ -89,10 +88,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             return
         }
 
-        clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak model] _ in
-            let point = CGEvent(source: nil)?.location ?? .zero
-            Task { @MainActor in await model?.handleOutsideClick(at: point) }
-        }
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.checkPermissions() }
         }
@@ -134,8 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func toggleTray(tab: TrayTab = .grouped) {
         guard let model, let button = bar?.dot.button else { return }
-        let wasForwardingMenu = model.isForwardingMenu
-        if wasForwardingMenu && model.isBusy { return }
+        if model.isForwardingMenu && model.isBusy { return }
         if popover.isShown {
             if tab == .menuBarApps { model.selectTab(tab) }
             else { popover.performClose(nil) }
@@ -146,7 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         // re-hide the menu bar. The first discovery runs after the popup opens.
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
-        if (wasForwardingMenu || !model.hasDiscoveredItems) && model.hasAccessibility && !model.isBusy {
+        if !model.hasDiscoveredItems && model.hasAccessibility && !model.isBusy {
             Task { await model.refresh() }
         }
     }
@@ -160,7 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             permissionRefreshPending = false
             return
         }
-        guard permissionRefreshPending, !model.isBusy else { return }
+        guard permissionRefreshPending, !model.isBusy, !model.isForwardingMenu else { return }
         permissionRefreshPending = false
         permissionRefreshTask = Task { [weak model] in await model?.refresh() }
     }
@@ -187,7 +181,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         applicationRefreshTask?.cancel()
         permissionTimer?.invalidate()
         permissionRefreshTask?.cancel()
-        if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
+        model?.cancelForwarding()
         for observer in workspaceObservers {
             NSWorkspace.shared.notificationCenter.removeObserver(observer)
         }

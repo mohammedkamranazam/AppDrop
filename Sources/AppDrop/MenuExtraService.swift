@@ -64,6 +64,7 @@ final class MenuExtraService {
             for bar in bars {
                 for element in elements(bar, attribute: kAXChildrenAttribute) {
                     guard let frame = rect(element), frame.width > 0, frame.height > 0 else { continue }
+                    AXUIElementSetMessagingTimeout(element, 0.15)
                     let owner = app.bundleIdentifier ?? app.executableURL?.path ?? "pid:\(app.processIdentifier)"
                     let label = string(element, attribute: kAXDescriptionAttribute)
                         ?? string(element, attribute: kAXTitleAttribute) ?? ""
@@ -89,6 +90,12 @@ final class MenuExtraService {
             y: divider.midY
         )
         try await drag(from: item.frame, to: destination)
+    }
+
+    func currentFrame(of item: MenuExtra) throws -> CGRect {
+        guard isTrusted else { throw OrganizerError.permission }
+        guard let frame = rect(item.element), !frame.isEmpty else { throw OrganizerError.disappeared }
+        return frame
     }
 
     func moveSpacer(from frame: CGRect, beside dot: CGRect) async throws {
@@ -136,12 +143,12 @@ final class MenuExtraService {
         }
     }
 
-    func activate(_ item: MenuExtra, rightClick: Bool, modifiers: CGEventFlags) throws {
-        guard isTrusted else { throw OrganizerError.permission }
-        guard isVisible(item.frame) else { throw OrganizerError.offscreen }
+    func activate(_ item: MenuExtra, at frame: CGRect, rightClick: Bool, modifiers: CGEventFlags) throws {
+        guard try currentFrame(of: item) == frame else { throw OrganizerError.arrangement }
+        guard isVisible(frame) else { throw OrganizerError.offscreen }
         // AXPress can report success without opening a menu-bar extra. Send
         // the same single mouse click that works on its revealed status item.
-        let point = CGPoint(x: item.frame.midX, y: item.frame.midY)
+        let point = CGPoint(x: frame.midX, y: frame.midY)
         let source = CGEventSource(stateID: .hidSystemState)
         let button: CGMouseButton = rightClick ? .right : .left
         guard let down = CGEvent(mouseEventSource: source,
@@ -160,12 +167,26 @@ final class MenuExtraService {
         if let previous { CGWarpMouseCursorPosition(previous) }
     }
 
-    func hasOpenMenu(pid: pid_t) -> Bool {
-        let root = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(root, 0.1)
-        let roots = elements(root, attribute: kAXExtrasMenuBarAttribute)
-            + elements(root, attribute: kAXMenuBarAttribute)
-        return roots.contains { containsMenu($0, depth: 0) }
+    // NSStatusItem.menu can expose a populated AXMenu even when it is closed.
+    // Check the clicked control itself, never the app's regular menu tree.
+    func isSelected(_ item: MenuExtra) -> Bool {
+        (value(item.element, attribute: kAXSelectedAttribute) as? Bool) == true ||
+        (value(item.element, attribute: kAXExpandedAttribute) as? Bool) == true
+    }
+
+    // Custom popovers need not set AXSelected. Window IDs and geometry let us
+    // follow newly opened panels without reading titles or taking screenshots.
+    func popupWindows(pid: pid_t, anchor: CGRect) -> Set<CGWindowID> {
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                 kCGNullWindowID) as? [[String: Any]] ?? []
+        return Set(windows.compactMap { window -> CGWindowID? in
+            guard window[kCGWindowOwnerPID as String] as? pid_t == pid,
+                  let layer = window[kCGWindowLayer as String] as? Int,
+                  let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation: bounds),
+                  MenuBarGeometry.isPopup(frame, layer: layer, anchor: anchor) else { return nil }
+            return window[kCGWindowNumber as String] as? CGWindowID
+        })
     }
 
     func captureIcons(_ items: [MenuExtra]) async throws -> [String: NSImage] {
@@ -198,13 +219,6 @@ final class MenuExtraService {
             }
         }
         return images
-    }
-
-    private func containsMenu(_ element: AXUIElement, depth: Int) -> Bool {
-        guard depth < 4 else { return false }
-        let children = elements(element, attribute: kAXChildrenAttribute)
-        if string(element, attribute: kAXRoleAttribute) == kAXMenuRole && !children.isEmpty { return true }
-        return children.contains { containsMenu($0, depth: depth + 1) }
     }
 
     private func displayContaining(_ rect: CGRect) -> CGRect? {

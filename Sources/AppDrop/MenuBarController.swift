@@ -4,7 +4,6 @@ import AppKit
 final class MenuBarController: NSObject {
     let divider: NSStatusItem
     let dot: NSStatusItem
-    private var cover: MenuBarCover?
     private(set) var isHidden = false
     var onClick: (() -> Void)?
     var onSettings: (() -> Void)?
@@ -37,60 +36,16 @@ final class MenuBarController: NSObject {
     }
 
     func reveal() {
-        clearCover()
         divider.length = MenuBarGeometry.dividerLength
         isHidden = false
-    }
-
-    // The spacer moves every icon together. Shield the group before shrinking
-    // it, then leave a gap at the selected control's live Accessibility frame.
-    func prepareClick(group: [MenuExtra], service: MenuExtraService) async throws {
-        if isHidden, cover != nil {
-            // A fast repeat click can arrive before the previous collapse has settled.
-            try await Task.sleep(for: .milliseconds(300))
-        }
-        guard isOrdered, let dividerFrame, let window = dot.button?.window,
-              let screen = window.screen, let primary = NSScreen.screens.first else {
-            throw OrganizerError.arrangement
-        }
-        clearCover()
-        if group.count > 1 {
-            let frames = try group.map { try service.currentFrame(of: $0) }
-            let strip = try MenuBarGeometry.groupStrip(frames, divider: dividerFrame, hidden: isHidden,
-                                                       menuBar: window.frame, screen: screen.frame)
-            let cover = await MenuBarCover(strip: strip, primaryHeight: primary.frame.maxY, hidden: isHidden)
-            guard service.isTrusted else { throw OrganizerError.permission }
-            self.cover = cover
-            cover.show(except: nil)
-        }
-        divider.length = MenuBarGeometry.dividerLength
-        isHidden = false
-    }
-
-    func uncover(_ frame: CGRect) {
-        cover?.show(except: frame)
-    }
-
-    private func clearCover() {
-        cover?.remove()
-        cover = nil
     }
 
     @discardableResult
     func hide() -> Bool {
-        guard isOrdered else { clearCover(); return false }
+        guard isOrdered else { return false }
         divider.button?.title = ""
         divider.length = 10_000
         isHidden = true
-        if let cover {
-            cover.show(except: nil)
-            // The status bar relayout is asynchronous. A previous interaction
-            // must never tear down a newer one's cover.
-            Task { [weak self] in
-                try? await Task.sleep(for: .milliseconds(300))
-                if self?.cover === cover { self?.clearCover() }
-            }
-        }
         return true
     }
 

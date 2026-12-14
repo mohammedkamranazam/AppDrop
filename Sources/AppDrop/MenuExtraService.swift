@@ -21,6 +21,8 @@ enum OrganizerError: LocalizedError {
     case offscreen
     case eventCreation
     case moveRejected
+    case cannotIsolate
+    case cannotRestore
     case accessibility(AXError)
 
     var errorDescription: String? {
@@ -31,6 +33,8 @@ enum OrganizerError: LocalizedError {
         case .offscreen: "This item is offscreen or behind the notch. Show all items, then move it closer to the dot."
         case .eventCreation: "macOS could not create the mouse event. Check Accessibility permission."
         case .moveRejected: "macOS did not move this item. Your selection has not changed; some system items cannot be grouped."
+        case .cannotIsolate: "AppDrop could not bring this icon beside the dot. Use Refresh or Show all menu-bar items to access it."
+        case .cannotRestore: "AppDrop could not move this icon back. Use Refresh to restore your saved grouping."
         case .accessibility(let code): "The app did not expose a usable menu-bar control (Accessibility error \(code.rawValue))."
         }
     }
@@ -230,7 +234,7 @@ final class MenuExtraService {
         }.first
     }
 
-    private func isVisible(_ rect: CGRect) -> Bool {
+    func isVisible(_ rect: CGRect) -> Bool {
         guard let primary = NSScreen.screens.first else { return false }
         return NSScreen.screens.contains { screen in
             let frame = screen.frame

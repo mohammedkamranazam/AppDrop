@@ -3,46 +3,56 @@ import XCTest
 @testable import AppDrop
 
 final class MenuInteractionTests: XCTestCase {
-    private let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
-    private let menuBar = CGRect(x: 1200, y: 861, width: 24, height: 39)
-    private let divider = CGRect(x: 1150, y: 8, width: 8, height: 22)
-    private let icons = [1030, 1070, 1110].map { CGRect(x: $0, y: 7, width: 24, height: 24) }
-
-    func testCoverIsInTheSamePlaceBeforeAndAfterSpacerShrinks() throws {
-        let offset: CGFloat = 4992
-        let expanded = CGRect(x: divider.minX - offset, y: 8, width: 5000, height: 22)
-        let hidden = try MenuBarGeometry.groupStrip(icons.map { $0.offsetBy(dx: -offset, dy: 0) },
-                                                   divider: expanded, hidden: true, menuBar: menuBar, screen: screen)
-        let visible = try MenuBarGeometry.groupStrip(icons, divider: divider, hidden: false,
-                                                    menuBar: menuBar, screen: screen)
-        XCTAssertEqual(hidden, visible)
-        XCTAssertEqual(hidden.minY, menuBar.minY)
-        XCTAssertEqual(hidden.maxX, divider.minX)
-        XCTAssertEqual(MenuBarGeometry.coveredRegions(in: hidden, except: nil), [hidden])
+    private func window(_ id: CGWindowID, x: CGFloat, width: CGFloat = 32, owner: pid_t = 100) -> StatusWindow {
+        StatusWindow(id: id, owner: owner, frame: CGRect(x: x, y: 0, width: width, height: 32))
     }
 
-    func testOnlyClickedControlIsUncoveredAtEitherEdgeOrInTheMiddle() throws {
-        let strip = try MenuBarGeometry.groupStrip(icons, divider: divider, hidden: false,
-                                                  menuBar: menuBar, screen: screen)
-        for target in icons {
-            let regions = MenuBarGeometry.coveredRegions(in: strip, except: target)
-            for icon in icons {
-                let local = CGRect(x: icon.minX, y: menuBar.minY, width: icon.width, height: menuBar.height)
-                if target == icon {
-                    XCTAssertFalse(regions.contains { $0.intersects(local) })
-                } else {
-                    XCTAssertTrue(regions.contains { $0.contains(local) })
-                }
-            }
-            XCTAssertTrue(regions.allSatisfy { strip.contains($0) })
+    private var divider: StatusWindow { window(10, x: -3800, width: 5000) }
+    private var dot: StatusWindow { window(11, x: 1200) }
+    private var group: [StatusWindow] {
+        [window(1, x: -3896), window(2, x: -3864), window(3, x: -3832)]
+    }
+
+    func testWindowLookupRequiresAnUnambiguousMatchForTheLiveButton() throws {
+        let button = CGRect(x: -3858, y: 4, width: 20, height: 24)
+        XCTAssertEqual(try StatusWindow.matching(button, in: group).id, 2)
+        XCTAssertThrowsError(try StatusWindow.matching(button, in: [dot, divider]))
+        XCTAssertThrowsError(try StatusWindow.matching(button, in: group + [window(4, x: -3864)]))
+    }
+
+    func testMovingFirstMiddleOrLastKeepsTheDividerExtendedAndRemembersTheReturnSlot() throws {
+        for (index, item) in group.enumerated() {
+            let move = try StatusItemMove(source: item, divider: divider, dot: dot, windows: group + [divider, dot])
+            XCTAssertEqual(move.visibleAnchor.id, dot.id)
+            XCTAssertEqual(move.neighborID, [2, 3, divider.id][index])
+            let shifted = window(divider.id, x: -3832, width: 5000)
+            let shown = window(item.id, x: 1168)
+            XCTAssertTrue(move.isIsolated(shown, in: [shifted, shown, dot]))
+            XCTAssertFalse(move.isIsolated(shown, in: [window(divider.id, x: 1160, width: 8), shown, dot]))
+            XCTAssertFalse(move.isIsolated(window(99, x: 1168), in: [shifted, dot]))
+            XCTAssertFalse(move.isIsolated(window(item.id, x: 1168, owner: 999), in: [shifted, dot]))
+            XCTAssertFalse(move.isIsolated(shown, in: [window(divider.id, x: -3864, width: 5000), dot]))
         }
     }
 
-    func testInvalidLayoutsNeverCoverUngroupedControls() {
-        for invalid in [CGRect.zero, icons[0].offsetBy(dx: 200, dy: 0), icons[0].offsetBy(dx: 0, dy: 80)] {
-            XCTAssertThrowsError(try MenuBarGeometry.groupStrip(icons + [invalid], divider: divider, hidden: false,
-                                                               menuBar: menuBar, screen: screen))
-        }
+    func testAnUngroupedNeighborStaysBetweenTheTemporaryIconAndDot() throws {
+        let other = window(12, x: 1200)
+        let offsetDot = window(11, x: 1232)
+        let initial = group + [divider, other, offsetDot]
+        let move = try StatusItemMove(source: group[1], divider: divider, dot: offsetDot, windows: initial)
+        XCTAssertEqual(move.visibleAnchor.id, other.id)
+        let shown = window(2, x: 1168)
+        XCTAssertTrue(move.isIsolated(shown, in: [window(10, x: -3832, width: 5000), shown, other, offsetDot]))
+        XCTAssertThrowsError(try StatusItemMove(source: group[1], divider: divider, dot: offsetDot,
+                                                windows: group + [divider, offsetDot]))
+        XCTAssertThrowsError(try StatusItemMove(source: other, divider: divider, dot: offsetDot, windows: initial))
+    }
+
+    func testMissingOrNowVisibleReturnNeighborFallsBackToHiddenSideOfDivider() throws {
+        let move = try StatusItemMove(source: group[0], divider: divider, dot: dot, windows: group + [divider, dot])
+        XCTAssertEqual(move.returnAnchor(in: group, divider: divider).id, group[1].id)
+        XCTAssertEqual(move.returnAnchor(in: [], divider: divider).id, divider.id)
+        XCTAssertEqual(move.returnAnchor(in: [window(2, x: 1240)], divider: divider).id, divider.id)
     }
 
     func testActionWithoutMenuHidesAutomatically() {
@@ -68,7 +78,7 @@ final class MenuInteractionTests: XCTestCase {
     }
 
     func testOnlyPopupWindowsKeepAnInteractionAlive() {
-        let target = icons[0]
+        let target = CGRect(x: 1030, y: 7, width: 24, height: 24)
         let menu = CGRect(x: 820, y: 40, width: 240, height: 300)
         XCTAssertTrue(MenuBarGeometry.isPopup(menu, layer: NSWindow.Level.popUpMenu.rawValue, anchor: target))
         XCTAssertTrue(MenuBarGeometry.isPopup(menu, layer: NSWindow.Level.floating.rawValue, anchor: target))

@@ -20,11 +20,13 @@ final class OrganizerModel: ObservableObject {
     private let store: PlacementStore
     private let logger = Logger(subsystem: "local.AppDrop", category: "Organizer")
     private var menuTask: Task<Void, Never>?
+    private var temporaryMove: StatusItemMove?
     private(set) var isForwardingMenu = false
     private var canHide = false
     var closeTray: (() -> Void)?
 
     var groupedItems: [MenuExtra] { items.filter { selection.placement(for: $0.id) == .grouped } }
+
     init(bar: MenuBarController, service: MenuExtraService = MenuExtraService(), defaults: UserDefaults = .standard) {
         let store = PlacementStore(defaults: defaults)
         self.store = store
@@ -81,7 +83,7 @@ final class OrganizerModel: ObservableObject {
     }
 
     func setSelected(id: String, selected: Bool) async {
-        guard !isBusy else { return }
+        guard !isBusy, !isForwardingMenu else { return }
         isBusy = true
         message = nil
         canHide = false
@@ -116,9 +118,9 @@ final class OrganizerModel: ObservableObject {
         await refresh()
     }
 
-    func showAll() {
+    func showAll() async {
         guard !isBusy else { return }
-        cancelForwarding()
+        await finishForwarding()
         canHide = false
         bar.reveal()
     }
@@ -140,22 +142,31 @@ final class OrganizerModel: ObservableObject {
         closeTray?()
         defer { isBusy = false }
         do {
-            try await bar.prepareClick(group: groupedItems, service: service)
-            try await settle()
-            guard isForwardingMenu else { return }
-            let anchor = try service.currentFrame(of: item)
-            bar.uncover(anchor)
-            // Let the window server apply the new hit-test regions before posting.
-            try await Task.sleep(for: .milliseconds(90))
-            guard isForwardingMenu else { return }
+            // Show All may have left the group expanded. Collapse it before
+            // moving a single window, and keep the spacer extended throughout.
+            if !bar.isHidden {
+                guard bar.hide() else { throw OrganizerError.arrangement }
+                try await settle()
+            }
+            // Right clicks start on mouse-down. Let the user release the
+            // button before sending a separate Command gesture.
+            while NSEvent.pressedMouseButtons != 0 && isForwardingMenu {
+                try await Task.sleep(for: .milliseconds(40))
+            }
+            guard isForwardingMenu, let divider = bar.dividerFrame, let dot = bar.dotFrame else {
+                throw OrganizerError.arrangement
+            }
+            let move = try service.planMove(item, divider: divider, dot: dot)
+            temporaryMove = move
+            let anchor = try await service.bringForward(item, move: move)
+            guard isForwardingMenu, bar.isHidden else { return }
             let existing = service.popupWindows(pid: item.pid, anchor: anchor)
             try service.activate(item, at: anchor, rightClick: rightClick, modifiers: modifiers)
             monitorMenu(item, anchor: anchor, existingWindows: existing)
         } catch {
-            cancelForwarding()
             updatePermissions()
             guard hasAccessibility else { return }
-            finishLayout()
+            await finishForwarding()
             report(error)
             let alert = NSAlert()
             alert.messageText = "Could not open this menu-bar item"
@@ -173,11 +184,12 @@ final class OrganizerModel: ObservableObject {
                 guard let self, self.isForwardingMenu else { return }
                 let windows = self.service.popupWindows(pid: item.pid, anchor: anchor)
                 let hasPopup = !windows.isSubset(of: existingWindows)
-                if interaction.isFinished(after: start.duration(to: .now),
-                                          selected: !hasPopup && self.service.isSelected(item),
-                                          popupVisible: hasPopup) {
-                    self.cancelForwarding()
-                    self.finishLayout()
+                let finished = interaction.isFinished(after: start.duration(to: .now),
+                                                      selected: !hasPopup && self.service.isSelected(item),
+                                                      popupVisible: hasPopup)
+                if finished && NSEvent.pressedMouseButtons == 0 {
+                    self.menuTask = nil
+                    await self.finishForwarding()
                     return
                 }
             }
@@ -187,14 +199,24 @@ final class OrganizerModel: ObservableObject {
     func cancelForwarding() {
         menuTask?.cancel()
         menuTask = nil
+        temporaryMove = nil
         isForwardingMenu = false
     }
 
-    func prepareTray(tab: TrayTab = .grouped) {
-        if isForwardingMenu {
-            cancelForwarding()
-            finishLayout()
+    func finishForwarding() async {
+        let move = temporaryMove
+        cancelForwarding()
+        guard let move, bar.isHidden, service.isTrusted else { return }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            try await service.putBack(move)
+        } catch {
+            report(error)
         }
+    }
+
+    func prepareTray(tab: TrayTab = .grouped) {
         selection.open(tab: tab)
         updatePermissions()
     }

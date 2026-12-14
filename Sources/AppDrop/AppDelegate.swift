@@ -25,7 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popover.contentViewController = NSHostingController(rootView: TrayView(model: model))
         bar.onClick = { [weak self] in self?.toggleTray() }
         bar.onSettings = { [weak self] in self?.toggleTray(tab: .menuBarApps) }
-        bar.onShowAll = { [weak model] in model?.showAll() }
+        bar.onShowAll = { [weak model] in Task { await model?.showAll() } }
         bar.onQuit = { NSApp.terminate(nil) }
         model.closeTray = { [weak self] in self?.popover.performClose(nil) }
 
@@ -129,7 +129,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func toggleTray(tab: TrayTab = .grouped) {
         guard let model, let button = bar?.dot.button else { return }
-        if model.isForwardingMenu && model.isBusy { return }
+        if model.isForwardingMenu {
+            guard !model.isBusy else { return }
+            Task { [weak self] in
+                await model.finishForwarding()
+                self?.toggleTray(tab: tab)
+            }
+            return
+        }
         if popover.isShown {
             if tab == .menuBarApps { model.selectTab(tab) }
             else { popover.performClose(nil) }

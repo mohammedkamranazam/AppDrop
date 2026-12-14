@@ -21,7 +21,7 @@ struct TrayView: View {
                     if !model.hasScreenRecording {
                         Button("Enable menu-bar icon snapshots…") { model.requestScreenRecording() }
                     }
-                    Button("Show all menu-bar items") { model.showAll() }
+                    Button("Show all menu-bar items") { Task { await model.showAll() } }
                     Divider()
                     Button("Quit AppDrop") { NSApp.terminate(nil) }
                 } label: {

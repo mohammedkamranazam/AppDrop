@@ -12,7 +12,9 @@ bash scripts/build-app.sh
 open build/AppDrop.app
 ```
 
-For a stable install location and launch at login, copy `build/AppDrop.app` to `/Applications` before granting permissions. The local build is ad-hoc signed; rebuilding may require removing and re-adding AppDrop in Accessibility settings. Public distribution requires your own Developer ID signing and notarization. Open `Package.swift` in Xcode to edit the project.
+For a stable install location and launch at login, copy `build/AppDrop.app` to `/Applications` before granting permissions. To build a drag-and-drop installer, run `bash scripts/build-dmg.sh`, open `build/AppDrop.dmg`, and drag AppDrop onto Applications. The app, popover header, and installer all use the artwork in `Support/AppIcon.png`.
+
+The local build is ad-hoc signed. Rebuilding may require removing and re-adding AppDrop in Accessibility settings. Public distribution requires your own Developer ID signing and notarization. Open `Package.swift` in Xcode to edit the project.
 
 ## Set up your menu bar
 

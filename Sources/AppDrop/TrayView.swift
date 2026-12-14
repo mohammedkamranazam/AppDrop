@@ -7,7 +7,10 @@ struct TrayView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Image(systemName: "circle.fill").font(.system(size: 7))
+                Image(nsImage: NSApplication.shared.applicationIconImage)
+                    .resizable()
+                    .frame(width: 24, height: 24)
+                    .accessibilityHidden(true)
                 Text("AppDrop").font(.headline)
                 Spacer()
                 if model.isBusy { ProgressView().controlSize(.small) }
